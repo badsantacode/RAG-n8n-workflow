@@ -1,0 +1,31 @@
+			//список документов
+			POST /collections/RagDocuments/points/scroll
+			{
+			  "limit": 100,
+			  "with_payload": true,
+			  "with_vector": true
+			}
+
+			//таблица с 2-мя векторами для гибридного поиска
+			PUT /collections/hybrid
+			{
+				"vectors": {
+					"dense": {
+						"size": 1024,
+						"distance": "Cosine"
+					}
+				},
+				"sparse_vectors": {
+					"sparse": {
+						"modifier": "none"
+					}
+				}
+			}
+
+			//удаление всех данных из таблицы
+			POST /collections/RagDocuments/points/delete
+			{
+			  "filter": {
+				"must": []
+			  }
+			}
