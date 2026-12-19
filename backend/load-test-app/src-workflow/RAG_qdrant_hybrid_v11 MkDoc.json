@@ -1,0 +1,1081 @@
+{
+  "name": "RAG_qdrant_hybrid_v11 MkDoc",
+  "nodes": [
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $('Get n results').item.json.mergedText }}",
+        "options": {
+          "systemMessage": "={{ $json.Prompt }}"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3,
+      "position": [
+        -336,
+        336
+      ],
+      "id": "941d6cc1-6495-4c28-95ac-ea24cb76fd0f",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('Chat').first().json.sessionId }}",
+        "tableName": "RagChatMemory",
+        "contextWindowLength": 3
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryPostgresChat",
+      "typeVersion": 1.3,
+      "position": [
+        -176,
+        560
+      ],
+      "id": "048dd3e7-1fe9-47eb-8bc5-18e80c24c39c",
+      "name": "Postgres Chat Memory",
+      "credentials": {
+        "postgres": {
+          "id": "0zsnuWJEg46dVRD9",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const documents = $input.all();\nconst query = $(\"Chat\").first().json.chatInput || \"\";\n\n// Фильтруем исходные элементы, чтобы сохранить связь между индексом текста и полным объектом документа\n// АДАПТАЦИЯ: данные теперь приходят в payload, а не в document\nconst validDocuments = documents.filter(d => {\n  const text = d.json.payload?.pageContent;\n  return typeof text === 'string' && text.trim().length > 0;\n});\n\nconst pageContents = validDocuments.map(d => d.json.payload.pageContent);\n\ntry {\n  const response = await helpers.httpRequest({\n    method: 'POST',\n    url: 'http://10.1.222.23:8003/rerank',\n    timeout: 30000,  // 30 секунд на случай большой нагрузки\n    body: {\n      model: \"BAAI/bge-reranker-v2-m3\",\n      query: query,\n      documents: pageContents\n    }\n  });\n\n  // 1. Сортируем и берем ТОП-10 результат\n  const topResults = response.results\n    .sort((a, b) => b.relevance_score - a.relevance_score)\n    .slice(0, 10);\n\n  // ================================================================\n  //  Отсечение по порогу релевантности\n  // (дабы убрать вопросы типа \"В чем смысл жизни?\") ================================================================\n  // Порог релевантности (экспериментальное значение, можно менять)\n  // Рекомендуемый диапазон: 0.3 - 0.7\n  // - 0.3: более либеральный (пропускает больше документов, но может быть шум)\n  // - 0.5: сбалансированный (рекомендуется для начала)\n  // - 0.7: строгий (только очень релевантные документы)\n  const RELEVANCE_THRESHOLD = 0.3;\n  \n  // Проверяем, превышает ли топ-1 результат порог\n  const topScore = topResults[0]?.relevance_score || 0;\n  \n  if (topScore < RELEVANCE_THRESHOLD) {\n    // Если самый релевантный документ ниже порога - возвращаем специальный статус\n    return [{\n      json: {\n        document: {\n          pageContent: \"Ничего не найдено по вашему запросу.\",\n          metadata: { \n            filename: \"не_найдено\",\n            // Сохраняем фактический score для анализа\n           // relevance_score_actual: topScore,\n            //threshold_used: RELEVANCE_THRESHOLD,\n            path: \"\"\n          }\n        },\n        //relevance_score: topScore,\n        status: \"no_results\" // Специальный статус для обработки в промпте\n      }\n    }];\n  }\n\n  \n  // 2. Сопоставляем индексы реранкера с исходными документами (текст + метаданные)\n  const finalOutput = topResults.map(res => {\n    // АДАПТАЦИЯ: берем данные из payload\n    const originalPayload = validDocuments[res.index].json.payload || {};\n\n    return {\n      json: {\n        document: {\n          pageContent: originalPayload.pageContent,\n          metadata: originalPayload.metadata || {} // Сохраняем исходные метаданные (путь, имя файла)\n        },\n        relevance_score: res.relevance_score,\n        status: \"success\"\n      }\n    };\n  });\n\n  return finalOutput;\n\n} catch (error) {\n  return [{ \n    json: { \n      document: {\n        pageContent: `Ошибка сервиса реранкинга: ${error.message}`, \n        metadata: { filename: \"ошибка\" }\n      },\n      relevance_score: 0,\n      status: \"error\" \n    } \n  }];\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1008,
+        336
+      ],
+      "id": "d61decd3-8239-411f-8666-e92caa4cd027",
+      "name": "Use Reranker",
+      "alwaysOutputData": false
+    },
+    {
+      "parameters": {
+        "public": true,
+        "initialMessages": "Добрый день! Что Вас интересует?",
+        "options": {
+          "inputPlaceholder": "Введите текст своего вопроса здесь...",
+          "subtitle": "Здесь вы можете задать любой вопрос по бизнес-процессам компании",
+          "title": "База знаний Shate-M",
+          "responseMode": "streaming"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        -1632,
+        384
+      ],
+      "id": "b1483ee8-d3ce-43fa-a1d2-8029d82e329e",
+      "name": "Chat",
+      "webhookId": "bea60e65-1942-44bd-b274-6b8a0c44187f",
+      "alwaysOutputData": false
+    },
+    {
+      "parameters": {
+        "mergeByFields": {
+          "values": [
+            {
+              "field1": "path",
+              "field2": "path"
+            }
+          ]
+        },
+        "resolve": "preferInput2",
+        "fuzzyCompare": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.compareDatasets",
+      "typeVersion": 2.3,
+      "position": [
+        -1520,
+        880
+      ],
+      "id": "1f89a874-e0b0-4185-82e8-bff19ac86428",
+      "name": "Compare Files"
+    },
+    {
+      "parameters": {
+        "chunkSize": 2000,
+        "chunkOverlap": 200,
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.textSplitterRecursiveCharacterTextSplitter",
+      "typeVersion": 1,
+      "position": [
+        64,
+        1440
+      ],
+      "id": "2fa2b546-9c6b-43bd-bb30-8824c1c5bbab",
+      "name": "Recursive Character Text Splitter"
+    },
+    {
+      "parameters": {
+        "compare": "selectedFields",
+        "fieldsToCompare": "=payload.metadata.path, payload.metadata.UpdDocument",
+        "options": {
+          "removeOtherFields": true
+        }
+      },
+      "type": "n8n-nodes-base.removeDuplicates",
+      "typeVersion": 2,
+      "position": [
+        -1952,
+        832
+      ],
+      "id": "eb8ee8be-94f9-4216-a427-ae2b82d0c5da",
+      "name": "Remove Duplicates"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        -960,
+        944
+      ],
+      "id": "d7399c32-dd42-467a-aaf9-43155e46a3db",
+      "name": "Loop Over Items"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {}
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -2592,
+        912
+      ],
+      "id": "080c9c26-ce71-40bc-8924-2c8534321f85",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "30e13e24-114f-4744-b9bd-b2232fb52413",
+              "name": "data",
+              "value": "={{ $json.content.replace(/!\\[image\\.png\\]\\([^)]*\\)/g, \"\") }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -160,
+        960
+      ],
+      "id": "3aee5b8d-8e27-41d2-8823-0a0da2265807",
+      "name": "Data preparation"
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "result.points",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        -2144,
+        832
+      ],
+      "id": "338e7ea4-0090-4a26-9dd8-afad588ff95d",
+      "name": "Split Out"
+    },
+    {
+      "parameters": {
+        "resource": "point",
+        "operation": "scrollPoints",
+        "collectionName": {
+          "__rl": true,
+          "value": "RagDocuments",
+          "mode": "list",
+          "cachedResultName": "RagDocuments"
+        },
+        "limit": 10000,
+        "requestOptions": {}
+      },
+      "type": "n8n-nodes-qdrant.qdrant",
+      "typeVersion": 1,
+      "position": [
+        -2336,
+        832
+      ],
+      "id": "fbb1d823-180b-46cd-83e4-611dab061be2",
+      "name": "Get all docs",
+      "credentials": {
+        "qdrantRestApi": {
+          "id": "Rz2iK6KQD1TX6132",
+          "name": "Qdrant account prod-mod"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "20a9467a-8573-4418-b347-636dd122597e",
+              "name": "path",
+              "value": "={{ $json.payload.metadata.path }}",
+              "type": "string"
+            },
+            {
+              "id": "ade66521-60f2-4e74-82d1-aab85a59fddb",
+              "name": "lastModified",
+              "value": "={{ $json.payload.metadata.UpdDocument }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -1760,
+        832
+      ],
+      "id": "4850bec1-c24d-4a74-b6a8-30d83e4819e0",
+      "name": "prepare list (1)"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "10beb331-3052-4628-bdb3-7d84bafe328c",
+              "name": "Prompt",
+              "value": "=Ты — ведущий инженер поддержки. Твоя роль — помогать сотрудникам формировать ответы на запросы. Используй только те данные, которые получил, не придумывай ничего от себя.\n\nИз базы данных документов ты получаешь готовые ответы на вопрос.\n\n[Вопрос] \"{{ $('Chat').first().json.chatInput }}\"\n\nОпиши по пунктам инструкцию для пользователя, используя только информацию из полученных документов.\n\nВажное правило:\n- НЕ добавляй никаких URL, гиперссылок, доменов (example.com, http, https) или выдуманных путей.\n- НЕ пиши слова \"Ссылки на файл:\", \"Пример:\", \"Смотри также\".\n\nВажно максимально - в конце вывода добавь секцию со ссылками на существующие документы. Ссылки сделаны в виде гиперссылок, выдавай их без искажений, с полной видимой для пользователя частью и жирным шрифтом:\n\n\nИсточники данных:\n\n{{ $('Get n results').item.json.urls === \"\" ? \"Отсутствуют\" : \"\\n\\n\" + $('Get n results').item.json.urls }}\n",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -560,
+        336
+      ],
+      "id": "8c150e3e-b670-4d78-9121-e79c0bdb5b6a",
+      "name": "Prompt",
+      "alwaysOutputData": false
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "value",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        -2144,
+        992
+      ],
+      "id": "ef53373f-6746-48a8-b330-f4b3cea72bc7",
+      "name": "Split Out1"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "fecc39ac-9aa8-4eee-b3ef-19aff41baf69",
+              "leftValue": "={{ $json.path }}",
+              "rightValue": ".md",
+              "operator": {
+                "type": "string",
+                "operation": "endsWith"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.3,
+      "position": [
+        -1760,
+        992
+      ],
+      "id": "09f70851-6775-48da-bdeb-054214a7b32b",
+      "name": "Filter1"
+    },
+    {
+      "parameters": {
+        "url": "https://azure.shate-m.by/SHATE/General/_apis/git/repositories/General.wiki/items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "scopePath",
+              "value": "/База-Знаний-пользовательской-функциональности"
+            },
+            {
+              "name": "versionDescriptor.version",
+              "value": "wikiMaster"
+            },
+            {
+              "name": "api-version",
+              "value": "7.1"
+            },
+            {
+              "name": "latestProcessedChange",
+              "value": "true"
+            },
+            {
+              "name": "versionDescriptor.versionType",
+              "value": "branch"
+            },
+            {
+              "name": "recursionLevel",
+              "value": "full"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -2336,
+        992
+      ],
+      "id": "e7040fe2-0bcf-4bdf-be2b-0dac18de12b6",
+      "name": "Azure get list",
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "D67NpkI0cjL2nnxZ",
+          "name": "Unnamed credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "6d8137b0-d742-4063-bdd3-782b8b3e6e2a",
+              "name": "path",
+              "value": "={{ $json.path }}",
+              "type": "string"
+            },
+            {
+              "id": "7bc7e707-26d7-427e-be8b-06f0c9401db6",
+              "name": "lastModified",
+              "value": "={{ $json.latestProcessedChange.committer.date }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -1952,
+        992
+      ],
+      "id": "e640ac0f-f7f0-4849-ae43-e2472affac2c",
+      "name": "prepare list (2)"
+    },
+    {
+      "parameters": {
+        "url": "https://azure.shate-m.by/SHATE/General/_apis/git/repositories/General.wiki/items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "Path",
+              "value": "={{ $('Loop Over Items').item.json.path }}"
+            },
+            {
+              "name": "versionDescriptor.version",
+              "value": "wikiMaster"
+            },
+            {
+              "name": "api-version",
+              "value": "7.0"
+            },
+            {
+              "name": "includeContent",
+              "value": "true"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -432,
+        960
+      ],
+      "id": "f9337d43-e219-44e7-946f-b380abc01554",
+      "name": "Azure get file",
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "D67NpkI0cjL2nnxZ",
+          "name": "Unnamed credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://10.1.222.23:6333/collections/RagDocuments/points/delete",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "qdrantApi",
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "=application/json",
+        "body": "={   \"filter\": {     \"must\": [       {         \"key\": \"metadata.path\",         \"match\": {           \"value\": \"{{ $json.path }}\"         }       }     ]   } }",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -720,
+        960
+      ],
+      "id": "e279b20e-3b1a-4e41-ac0a-065e1b784551",
+      "name": "Qdrant delete 1 doc",
+      "credentials": {
+        "qdrantApi": {
+          "id": "72cgosUaZ21tkWqa",
+          "name": "Qdrant account prod"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://10.1.222.23:6333/collections/RagDocuments/points/delete",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "qdrantApi",
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "=application/json",
+        "body": "={\n  \"filter\": {\n    \"must\": [\n      {\n        \"key\": \"metadata.path\",\n        \"match\": {\n          \"any\": {{ JSON.stringify($input.all().map(item => item.json.path)) }}\n        }\n      }\n    ]\n  }\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -1232,
+        752
+      ],
+      "id": "61837e64-6978-43c5-bea8-121e08fb46b4",
+      "name": "Qdrant delete docs",
+      "credentials": {
+        "qdrantApi": {
+          "id": "72cgosUaZ21tkWqa",
+          "name": "Qdrant account prod"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "textSplittingMode": "custom",
+        "options": {
+          "metadata": {
+            "metadataValues": [
+              {
+                "name": "UpdDocument",
+                "value": "={{ $('Compare Files').item.json.lastModified }}"
+              },
+              {
+                "name": "path",
+                "value": "={{ $('Loop Over Items').item.json.path }}"
+              },
+              {
+                "name": "url",
+                "value": "={{ $('Loop Over Items').item.json.url\n}}"
+              }
+            ]
+          }
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.documentDefaultDataLoader",
+      "typeVersion": 1.1,
+      "position": [
+        128,
+        1248
+      ],
+      "id": "c69f5b8c-f6bc-4af7-bc67-265d49d1cf37",
+      "name": "Default Data Loader"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Получаем все элементы от предыдущей ноды\nconst items = $input.all();\n\n// Базовый адрес MkDocs (корень сайта уже = папке \"База-Знаний-пользовательской-функциональности\")\nconst MKDOCS_BASE_URL = 'https://wiki.shate-m.by';\n\n// Префикс пути в репозитории, который НЕ должен попадать в URL MkDocs\nconst REPO_PATH_PREFIX = 'База-Знаний-пользовательской-функциональности';\n\nconst formattedDocuments = [];\nconst formattedUrls = [];\n\n/**\n * Нормализует один сегмент пути так, как это делает MkDocs-slugify:\n *  - схлопывает подряд идущие дефисы в один\n *  - убирает ведущие/замыкающие дефисы\n */\nfunction normalizeSegment(segment) {\n  return segment\n    .replace(/-{2,}/g, '-')\n    .replace(/^-+/, '')\n    .replace(/-+$/, '');\n}\n\n/**\n * Нормализует путь из метаданных:\n *  - убирает расширение .md\n *  - убирает ведущие слэши\n *  - при необходимости декодирует (если путь пришёл URL-encoded)\n *  - отрезает известный префикс репозитория\n *  - нормализует каждый сегмент (схлопывает дефисы)\n * Возвращает массив сегментов пути (уже нормализованных и декодированных).\n */\nfunction normalizePathSegments(rawPath) {\n  if (!rawPath) return [];\n\n  // 1. Убираем .md и ведущие слэши\n  let p = rawPath.replace(/\\.md$/i, '').replace(/^\\/+/, '');\n  if (p === '') return [];\n\n  // 2. Пробуем декодировать (на случай, если путь уже URL-encoded)\n  let decoded = p;\n  try {\n    decoded = decodeURIComponent(p);\n  } catch (e) {\n    // если кодировка битая — работаем с исходной строкой\n  }\n\n  // 3. Разбиваем на сегменты\n  let segments = decoded.split('/').filter(s => s !== '');\n\n  // 4. Отрезаем известный префикс (без учёта регистра, только первый сегмент)\n  if (\n    segments.length > 0 &&\n    segments[0].toLowerCase() === REPO_PATH_PREFIX.toLowerCase()\n  ) {\n    segments = segments.slice(1);\n  }\n\n  // 5. Нормализуем каждый сегмент (схлопываем дефисы, как MkDocs-slugify)\n  segments = segments\n    .map(normalizeSegment)\n    .filter(s => s !== ''); // на случай, если сегмент был только из дефисов\n\n  return segments;\n}\n\n/**\n * Формирует URL страницы MkDocs из пути файла в репозитории.\n * Пример входа:  /База-Знаний-пользовательской-функциональности/Продажи.md\n * Пример выхода: https://wiki.shate-m.by/%D0%9F%D1%80%D0%BE%D0%B4%D0%B0%D0%B6%D0%B8/\n */\nfunction buildMkDocsUrl(rawPathFromMetadata) {\n  const segments = normalizePathSegments(rawPathFromMetadata);\n  if (segments.length === 0) return '';\n\n  // Кодируем каждый сегмент отдельно, чтобы '/' остались разделителями\n  const encodedPath = segments\n    .map(segment => encodeURIComponent(segment))\n    .join('/');\n\n  // Завершающий слэш — так устроены URL MkDocs\n  return `${MKDOCS_BASE_URL}/${encodedPath}/`;\n}\n\n/**\n * Формирует «человеческий» текст анкора из пути (без префикса репозитория).\n * Пример: /База-Знаний.../Продажи.md -> \"Продажи\"\n */\nfunction buildAnchorText(rawPathFromMetadata) {\n  const segments = normalizePathSegments(rawPathFromMetadata);\n  if (segments.length === 0) return '';\n\n  return segments.join(' / ').replace(/-/g, ' ');\n}\n\nfor (const item of items) {\n  const data = item.json;\n\n  if (data && data.document) {\n    const pageContent = data.document.pageContent || '';\n    const rawPath = data.document.metadata?.path || '';\n\n    let metadataStr = '';\n\n    if (rawPath !== '') {\n      const visibleText = buildAnchorText(rawPath);\n      const mkDocsUrl = buildMkDocsUrl(rawPath);\n\n      if (mkDocsUrl !== '' && visibleText !== '') {\n        metadataStr = `\\n\\n[${visibleText}](${mkDocsUrl})`;\n      }\n    }\n\n    const relevanceScore = `Relevance Score: ${data.relevance_score ?? 'N/A'}`;\n\n    const singleDocText = [pageContent, relevanceScore]\n      .filter(block => block.trim() !== '')\n      .join('\\n\\n');\n\n    const singleUrlText = [...new Set(metadataStr.split('\\n'))]\n      .map(block => block.trim())\n      .filter(block => block.trim() !== '')\n      .join('\\n\\n');\n\n    formattedDocuments.push(singleDocText);\n    formattedUrls.push(singleUrlText);\n  }\n}\n\nconst finalMergedText = formattedDocuments.join('\\n\\n\\n');\n\nconst uniqueUrlsArray = [...new Set(formattedUrls)];\nconst finalMergedUrls = uniqueUrlsArray.join('\\n\\n\\n');\n\nreturn [{\n  json: {\n    mergedText: finalMergedText,\n    urls: finalMergedUrls,\n    totalDocuments: formattedDocuments.length,\n    status: 'success'\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -784,
+        336
+      ],
+      "id": "328759fe-b08b-48e5-a46c-4eed417a12c8",
+      "name": "Get n results"
+    },
+    {
+      "parameters": {
+        "collectionName": {
+          "__rl": true,
+          "value": "RagDocuments",
+          "mode": "list",
+          "cachedResultName": "RagDocuments"
+        },
+        "options": {
+          "contentPayloadKey": "pageContent",
+          "denseVectorName": "vectors",
+          "metadataPayloadKey": "metadata",
+          "sparseVectorName": "sparse-vectors"
+        }
+      },
+      "type": "n8n-nodes-qdrant-hybrid.qdrantHybrid",
+      "typeVersion": 2,
+      "position": [
+        160,
+        960
+      ],
+      "id": "5b174d08-0211-4523-8345-3836517bcc7c",
+      "name": "Qdrant Hybrid Vector Store1",
+      "credentials": {
+        "qdrantApi": {
+          "id": "72cgosUaZ21tkWqa",
+          "name": "Qdrant account prod"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "hybridRetrieve",
+        "collectionName": {
+          "__rl": true,
+          "value": "RagDocuments",
+          "mode": "list",
+          "cachedResultName": "RagDocuments"
+        },
+        "query": "={{ $json.chatInput }}",
+        "resultLimit": 20,
+        "options": {
+          "contentPayloadKey": "pageContent",
+          "densePrefetchLimit": 20,
+          "denseVectorName": "vectors",
+          "withPayload": true,
+          "withVector": false,
+          "metadataPayloadKey": "metadata",
+          "sparsePrefetchLimit": 10,
+          "sparseVectorName": "sparse-vectors"
+        }
+      },
+      "type": "n8n-nodes-qdrant-hybrid.qdrantHybrid",
+      "typeVersion": 2,
+      "position": [
+        -1344,
+        384
+      ],
+      "id": "4ae7561f-b470-4e85-9999-0e534f35bd9f",
+      "name": "Qdrant Hybrid Vector Store2",
+      "credentials": {
+        "qdrantApi": {
+          "id": "72cgosUaZ21tkWqa",
+          "name": "Qdrant account prod"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "model": "qwen3.8:27b-20k",
+        "options": {
+          "think": false,
+          "temperature": 0.1,
+          "topK": 20,
+          "topP": 0.5,
+          "keepAlive": "1h30m",
+          "lowVram": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOllama",
+      "typeVersion": 1,
+      "position": [
+        -336,
+        528
+      ],
+      "id": "17cfbdf4-7e81-4625-ac0f-cccd812fe587",
+      "name": "LLM model",
+      "credentials": {
+        "ollamaApi": {
+          "id": "br6HB2wbukO5DaXj",
+          "name": "Ollama account prod"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "model": "qwen3-embedding:0.6b-fast"
+      },
+      "type": "@n8n/n8n-nodes-langchain.embeddingsOllama",
+      "typeVersion": 1,
+      "position": [
+        -1360,
+        528
+      ],
+      "id": "e613fd1b-b823-4066-9f92-5c5c8ca706da",
+      "name": "Embeddings model-get",
+      "credentials": {
+        "ollamaApi": {
+          "id": "br6HB2wbukO5DaXj",
+          "name": "Ollama account prod"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "model": "qwen3-embedding:0.6b-fast"
+      },
+      "type": "@n8n/n8n-nodes-langchain.embeddingsOllama",
+      "typeVersion": 1,
+      "position": [
+        -112,
+        1232
+      ],
+      "id": "347818ec-dafe-4f4c-a441-fb7c2bdba1a3",
+      "name": "Embeddings model-set",
+      "credentials": {
+        "ollamaApi": {
+          "id": "br6HB2wbukO5DaXj",
+          "name": "Ollama account prod"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "082f30c5-2346-4a7a-a28b-0e9b2d5d7943",
+              "name": "output",
+              "value": "={{ $json.output }}\n\n\n* Источники данных: {{ $('Get n results').item.json.urls === \"\" ? \"Отсуствуют\" : \"\\n\\n\" + $('Get n results').item.json.urls }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        416,
+        336
+      ],
+      "id": "6b914a16-9c06-49cf-a4ce-845bdb314609",
+      "name": "result + path"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        -1232,
+        944
+      ],
+      "id": "51a20164-b85f-494c-ac82-7f8c06ce0c99",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://10.1.222.23:11434/api/generate",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"model\": \"qwen3-embedding:0.6b-fast\",\n  \"keep_alive\": 0\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        64,
+        336
+      ],
+      "id": "27687083-35a8-4859-865c-12d30ddaa3c2",
+      "name": "HTTP Request"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Postgres Chat Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Use Reranker": {
+      "main": [
+        [
+          {
+            "node": "Get n results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chat": {
+      "main": [
+        [
+          {
+            "node": "Qdrant Hybrid Vector Store2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compare Files": {
+      "main": [
+        [
+          {
+            "node": "Qdrant delete docs",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [],
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Recursive Character Text Splitter": {
+      "ai_textSplitter": [
+        [
+          {
+            "node": "Default Data Loader",
+            "type": "ai_textSplitter",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Remove Duplicates": {
+      "main": [
+        [
+          {
+            "node": "prepare list (1)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Items": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Qdrant delete 1 doc",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Azure get list",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Get all docs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Data preparation": {
+      "main": [
+        [
+          {
+            "node": "Qdrant Hybrid Vector Store1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Out": {
+      "main": [
+        [
+          {
+            "node": "Remove Duplicates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get all docs": {
+      "main": [
+        [
+          {
+            "node": "Split Out",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "prepare list (1)": {
+      "main": [
+        [
+          {
+            "node": "Compare Files",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prompt": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Out1": {
+      "main": [
+        [
+          {
+            "node": "prepare list (2)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter1": {
+      "main": [
+        [
+          {
+            "node": "Compare Files",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Azure get list": {
+      "main": [
+        [
+          {
+            "node": "Split Out1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "prepare list (2)": {
+      "main": [
+        [
+          {
+            "node": "Filter1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Azure get file": {
+      "main": [
+        [
+          {
+            "node": "Data preparation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qdrant delete 1 doc": {
+      "main": [
+        [
+          {
+            "node": "Azure get file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Default Data Loader": {
+      "ai_document": [
+        [
+          {
+            "node": "Qdrant Hybrid Vector Store1",
+            "type": "ai_document",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get n results": {
+      "main": [
+        [
+          {
+            "node": "Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qdrant Hybrid Vector Store1": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qdrant Hybrid Vector Store2": {
+      "main": [
+        [
+          {
+            "node": "Use Reranker",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LLM model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embeddings model-get": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Qdrant Hybrid Vector Store2",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embeddings model-set": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Qdrant Hybrid Vector Store1",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "6c2b818c-78f6-430b-bb59-bfb325325297",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "11d9914e348356d6d77980cf6cf30c08b32698b550ba60cc2e57e211220dbd20"
+  },
+  "nodeGroups": [],
+  "id": "Z9a6n6cJgyvxii9f",
+  "tags": []
+}

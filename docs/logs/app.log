@@ -1,0 +1,19 @@
+time=2026-12-18T19:45:04.554+03:00 level=INFO source=app_windows.go:282 msg="starting Ollama" app=C:\Users\gapanyuk\AppData\Local\Programs\Ollama version=0.32.14 OS=Windows/10.0.26300
+time=2026-12-18T19:45:04.565+03:00 level=INFO source=app.go:235 msg="initialized tools registry" tool_count=0
+time=2026-12-18T19:45:04.567+03:00 level=INFO source=app.go:250 msg="starting ollama server"
+time=2026-12-18T19:45:04.567+03:00 level=INFO source=app.go:281 msg="starting ui server" port=56662
+time=2026-12-18T19:45:07.568+03:00 level=INFO source=updater.go:361 msg="beginning update checker" interval=1h0m0s
+time=2026-12-18T19:45:07.822+03:00 level=INFO source=updater.go:133 msg="New update available at https://github.com/ollama/ollama/releases/download/v0.40.24/OllamaSetup.exe"
+time=2026-12-18T19:45:13.646+03:00 level=INFO source=app_windows.go:282 msg="starting Ollama" app=C:\Users\gapanyuk\AppData\Local\Programs\Ollama version=0.32.14 OS=Windows/10.0.26300
+time=2026-12-18T19:45:13.909+03:00 level=INFO source=eventloop.go:328 msg="sent focus request to existing instance"
+time=2026-12-18T19:45:13.909+03:00 level=INFO source=app_windows.go:79 msg="existing instance found, exiting"
+time=2026-12-18T19:45:14.001+03:00 level=INFO source=ui.go:160 msg="configuring ollama proxy" target=http://127.0.0.1:11434
+time=2026-12-18T19:45:14.012+03:00 level=INFO source=ui.go:242 msg=site.serveHTTP http.method=GET http.path=/api/v1/settings http.pattern="GET /api/v1/settings" http.status=200 http.d=517.8µs request_id=1797612314012398900 version=0.32.14
+time=2026-12-18T19:45:14.109+03:00 level=INFO source=ui.go:242 msg=site.serveHTTP http.method=GET http.path=/api/v1/cloud http.pattern="GET /api/v1/cloud" http.status=200 http.d=0s request_id=1797612314109650700 version=0.32.14
+time=2026-12-18T19:45:14.109+03:00 level=INFO source=ui.go:242 msg=site.serveHTTP http.method=GET http.path=/api/v1/chats http.pattern="GET /api/v1/chats" http.status=200 http.d=0s request_id=1797612314109650700 version=0.32.14
+time=2026-12-18T19:45:14.110+03:00 level=INFO source=ui.go:242 msg=site.serveHTTP http.method=GET http.path=/api/v1/settings http.pattern="GET /api/v1/settings" http.status=200 http.d=508.9µs request_id=1797612314109650700 version=0.32.14
+time=2026-12-18T19:45:14.506+03:00 level=INFO source=ui.go:242 msg=site.serveHTTP http.method=POST http.path=/api/v1/model/upstream http.pattern="POST /api/v1/model/upstream" http.status=200 http.d=384.4526ms request_id=1797612314121737500 version=0.32.14
+time=2026-12-18T19:45:18.940+03:00 level=INFO source=ui.go:242 msg=site.serveHTTP http.method=GET http.path=/api/v1/chats http.pattern="GET /api/v1/chats" http.status=200 http.d=514.4µs request_id=1797612318939957300 version=0.32.14
+time=2026-12-18T19:45:18.948+03:00 level=INFO source=ui.go:242 msg=site.serveHTTP http.method=GET http.path=/api/v1/settings http.pattern="GET /api/v1/settings" http.status=200 http.d=0s request_id=1797612318948229300 version=0.32.14
+time=2026-12-18T19:45:24.901+03:00 level=INFO source=ui.go:242 msg=site.serveHTTP http.method=POST http.path=/api/v1/chat/new http.pattern="POST /api/v1/chat/{id}" http.status=200 http.d=5.9650257s request_id=1797612318936005500 version=0.32.14
+time=2026-12-18T19:45:24.903+03:00 level=INFO source=ui.go:242 msg=site.serveHTTP http.method=GET http.path=/api/v1/chat/01a28a0b-30d8-7015-9d34-c7913125d4d3 http.pattern="GET /api/v1/chat/{id}" http.status=200 http.d=0s request_id=1797612324903203400 version=0.32.14
